@@ -1,1 +1,320 @@
-Welcome to the PublicScripts wiki!
+﻿# PublicScripts Wiki
+
+A collection of reusable PowerShell and T-SQL scripts for enterprise Active Directory,
+SQL Server, and infrastructure management.
+
+---
+
+## Contents
+
+- [Getting Started](#getting-started)
+- [Scripts](#scripts)
+  - [Add-Named-Instances](#add-named-instances)
+  - [Cleanup-Policies](#cleanup-policies)
+  - [Generate-RDCManConfigs](#generate-rdcmanconfigs)
+  - [Get-ServiceAccounts](#get-serviceaccounts)
+  - [SQL-Create-ServiceNow-User](#sql-create-servicenow-user)
+- [Common Prerequisites](#common-prerequisites)
+- [Output Conventions](#output-conventions)
+- [Contributing](#contributing)
+
+---
+
+## Getting Started
+
+1. Clone or download the repository.
+2. Navigate to the folder of the script you need.
+3. Read the accompanying `.md` file for full prerequisites, parameters, and examples.
+4. Run from an elevated PowerShell session where required (noted per script).
+
+All PowerShell scripts require **PowerShell 5.1 or PowerShell 7+** unless stated otherwise.
+T-SQL scripts require **SQL Server 2016 or later**.
+
+---
+
+## Scripts
+
+### Add-Named-Instances
+
+> **Version 1.9.0** | PowerShell | Requires local administrator | CIS hardening
+
+Assigns `NT Service\<ServiceName>` virtual accounts for SQL Server named instance
+services (engine, agent, SSIS) to the local security groups that correspond to the
+Windows User Rights Assignments required by CIS hardening guidelines.
+
+| What it does | Detail |
+| --- | --- |
+| Discovers services | `Get-Service` (SQL engine / agent) + `Get-CimInstance Win32_Service` (SSIS / all NT Service accounts) |
+| Creates groups | Missing local security groups are created automatically |
+| Verifies LSA rights | Exports effective policy via `secedit /export` and logs any gaps between group membership and User Rights Assignment |
+| Safe to re-run | Idempotent — already-present members are skipped |
+| Dry run | Full `-WhatIf` support; log is still written |
+| Exit code | `1` when any operation fails; `0` on full success |
+
+#### Requirements
+
+| Requirement | Detail |
+| --- | --- |
+| PowerShell | 5.1 or 7+ (**64-bit only** — `LocalAccounts` module unavailable in 32-bit PS on 64-bit OS) |
+| Privileges | Local administrator / SYSTEM (GPO startup script) |
+| Modules | `Microsoft.PowerShell.LocalAccounts` (built-in) |
+
+#### Key parameters
+
+| Parameter | Default | Description |
+| --- | --- | --- |
+| `-LogDirectory` | `C:\Temp` | Directory for timestamped log files |
+| `-WhatIf` | — | Dry-run mode |
+| `-Confirm` | — | Prompt before each change |
+
+#### GPO Startup Script note
+
+When deploying via GPO, ensure the Script Name resolves to the **64-bit** PowerShell executable:
+
+```text
+%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe
+```
+
+Not `%SystemRoot%\SysWOW64\…` — the `LocalAccounts` module will fail silently in 32-bit mode.
+
+#### Full documentation
+
+[Add-Named-Instances.md](https://github.com/mstam13/PublicScripts/blob/main/Add-Named-Instances/Add-Named-Instances.md)
+
+---
+
+### Cleanup-Policies
+
+> **Version 1.2.0** | PowerShell | Domain read access
+
+Inventories Group Policy Objects in an Active Directory domain and reports two
+categories of potentially unused policies:
+
+- **Unlinked GPOs** — GPOs with no link to any OU, site, or domain container.
+- **No Apply ACE** — GPOs where no security principal has an `Allow — Apply Group Policy`
+  ACE, meaning no one can actually apply the policy.
+
+Output is a two-worksheet Excel workbook (or two CSV files when ImportExcel is unavailable).
+
+#### How the Apply ACE check works
+
+The script uses `Get-GPPermission -All` and checks for the `GPPermissionType` enum value
+`GpoApply`. This approach is locale-independent — earlier XML-parsing methods compared
+localised strings (`"Apply Group Policy"` / Dutch: `"Groepsbeleid toepassen"`) which caused
+false positives on non-English systems.
+
+#### Requirements
+
+| Requirement | Detail |
+| --- | --- |
+| PowerShell | 5.1 or 7+ |
+| RSAT — Group Policy | `GroupPolicy` module — install via `Add-WindowsCapability -Online -Name 'Rsat.GroupPolicy.Management.Tools~~~~0.0.1.0'` |
+| RSAT — Active Directory | `ActiveDirectory` module — install via `Add-WindowsCapability -Online -Name 'Rsat.ActiveDirectory.DS-LDS.Tools~~~~0.0.1.0'` |
+| ImportExcel | Optional — [dfinke/ImportExcel](https://github.com/dfinke/ImportExcel); falls back to CSV |
+| Permissions | Domain read + Group Policy Read on all GPOs |
+
+> **Note:** `Add-WindowsCapability` requires Windows Update connectivity (or an internal
+> WSUS/MEM source configured for Features on Demand). It cannot use WSUS for FOD
+> packages on Windows 10 1809+.
+
+#### Key parameters
+
+| Parameter | Default | Description |
+| --- | --- | --- |
+| `-Domain` | `$env:USERDNSDOMAIN` | FQDN of the AD domain to query |
+| `-OutputPath` | Script directory | Where the report is written |
+
+#### Report columns
+
+| Column | Description |
+| --- | --- |
+| `GPOName` | Display name |
+| `GPOId` | GUID in `{…}` notation |
+| `GpoStatus` | AllSettingsEnabled / Disabled / UserSettingsDisabled / ComputerSettingsDisabled |
+| `CreationTime` | When the GPO was created |
+| `ModificationTime` | When the GPO was last modified |
+| `LinkedTo` | Semicolon-separated list of container DNs (blank = unlinked) |
+| `IsUnlinked` | `True` when the GPO has no links |
+| `HasApplyAce` | `False` when no `GpoApply` ACE exists |
+
+#### Full documentation
+
+[Cleanup-Policies.md](https://github.com/mstam13/PublicScripts/blob/main/CleanupPolicies/Cleanup-Policies.md)
+
+---
+
+### Generate-RDCManConfigs
+
+> **Version 2.0.0** | PowerShell | AD read access
+
+Generates Remote Desktop Connection Manager (`.rdg`) configuration files for one or
+more Active Directory domains. For each domain, all enabled Windows Server computer
+objects are queried and organised into nested groups that mirror the OU/canonical-path
+structure.
+
+| Feature | Detail |
+| --- | --- |
+| Multi-domain | Pass multiple FQDNs via `-DomainNames` |
+| Credentials | Interactive per-domain prompt, or `-UseCurrentCredentials` for unattended use |
+| Overwrite protection | Existing `.rdg` files are skipped unless `-Force` is specified |
+| Dry run | `-WhatIf` support |
+| XPath safety | OU names with embedded quotes are safely escaped via `concat()` |
+
+#### Requirements
+
+| Requirement | Detail |
+| --- | --- |
+| PowerShell | 5.1 or 7+ |
+| RSAT — Active Directory | `ActiveDirectory` module |
+| RDCMan | Version 2.93+ to open generated `.rdg` files |
+
+#### Key parameters
+
+| Parameter | Mandatory | Description |
+| --- | --- | --- |
+| `-RDCManPath` | Yes | Directory where `.rdg` files are saved (must exist) |
+| `-DomainNames` | Yes | One or more domain FQDNs |
+| `-UseCurrentCredentials` | No | Skip per-domain credential prompt |
+| `-Force` | No | Overwrite existing `.rdg` files |
+
+#### Full documentation
+
+[Generate-RDCManConfigs.md](https://github.com/mstam13/PublicScripts/blob/main/Generate-RDCManConfigs/Generate-RDCManConfigs.md)
+
+---
+
+### Get-ServiceAccounts
+
+> **Version 1.7** | PowerShell | AD read + remote WMI/WinRM access
+
+Scans all enabled Windows Server objects in Active Directory for **non-standard accounts**
+used by Windows services and scheduled tasks. Built-in accounts (`LocalSystem`,
+`NT AUTHORITY\*`, `NT SERVICE\*`) are excluded automatically.
+
+Output per server:
+- `<ServerName>_Services.csv` — services with non-standard accounts
+- `<ServerName>_ScheduledTasks.csv` — scheduled tasks with non-standard accounts
+
+Combined output:
+- `<timestamp>_ServiceAccounts.xlsx` — two-sheet workbook (Services + ScheduledTasks)
+- `<timestamp>_FailedServers.txt` — offline/error servers for retry (if any)
+
+#### Requirements
+
+| Requirement | Detail |
+| --- | --- |
+| PowerShell | **7+** (uses `Test-Connection -TimeoutSeconds`, a PS 6.1+ parameter) |
+| RSAT — Active Directory | `ActiveDirectory` module |
+| ImportExcel | Required for Excel output — [dfinke/ImportExcel](https://github.com/dfinke/ImportExcel) |
+| Network | WMI/CIM access to all target servers; WinRM for scheduled task enumeration |
+
+> **Tip:** Use the generated `_FailedServers.txt` as input to `-ComputerList` on
+> subsequent runs to retry only offline hosts.
+
+#### Key parameters
+
+| Parameter | Default | Description |
+| --- | --- | --- |
+| `-SearchBase` | Entire domain | DN of the OU to search |
+| `-ComputerList` | — | Path to a text file (one server per line) to scan instead of AD |
+| `-OutputFolder` | `.\Output` | Where per-server CSV files are written |
+| `-LogFolder` | `.\Log` | Where the timestamped log file is written |
+| `-PingCount` | `1` | ICMP echo requests per host (range 1–5) |
+
+#### Full documentation
+
+[Get-ServiceAccounts.md](https://github.com/mstam13/PublicScripts/blob/main/Get-ServiceAccounts/Get-ServiceAccounts.md)
+
+---
+
+### SQL-Create-ServiceNow-User
+
+> **Version 1.0** | T-SQL | SQL Server `securityadmin` or `sysadmin`
+
+Provisions a Windows-authenticated SQL Server login and database user for the local
+machine account `<MachineName>\servicenow`, used by ServiceNow discovery and integration.
+
+The machine name is derived dynamically from `SERVERPROPERTY('MachineName')` — no manual
+substitution required.
+
+Accounts are created in two databases:
+
+| Database | Purpose |
+| --- | --- |
+| `master` | Server-level login + user for general connectivity |
+| `msdb` | User for SQL Agent / maintenance plan visibility |
+
+#### Prerequisites
+
+- The local Windows account `<MachineName>\servicenow` must exist **before** running the script.
+- Executing account requires `securityadmin` + `db_accessadmin` in `master` and `msdb`, or `sysadmin`.
+
+#### Usage
+
+```text
+sqlcmd -S SERVER\INSTANCE -E -i Create-ServiceNow-User.sql
+```
+
+Run once per SQL Server instance. Named instances have independent login stores.
+
+#### Full documentation
+
+[Create-ServiceNow-User.md](https://github.com/mstam13/PublicScripts/blob/main/SQL-Create-ServiceNow-User/Create-ServiceNow-User.md)
+
+---
+
+## Common Prerequisites
+
+### Installing RSAT (Windows 10/11, Server 2016+)
+
+```powershell
+# Group Policy Management
+Add-WindowsCapability -Online -Name 'Rsat.GroupPolicy.Management.Tools~~~~0.0.1.0'
+
+# Active Directory Domain Services
+Add-WindowsCapability -Online -Name 'Rsat.ActiveDirectory.DS-LDS.Tools~~~~0.0.1.0'
+```
+
+> Requires Windows Update connectivity. WSUS cannot serve Features on Demand packages
+> on Windows 10 1809 or later.
+
+### Installing ImportExcel
+
+```powershell
+Install-Module -Name ImportExcel -Scope CurrentUser
+```
+
+---
+
+## Output Conventions
+
+| Pattern | Meaning |
+| --- | --- |
+| `YYYY-MM-dd_<name>.xlsx` | Date-prefixed Excel workbook |
+| `<ServerName>_Services.csv` | Per-server service account export |
+| `<timestamp>_FailedServers.txt` | Servers that could not be reached (retry input) |
+| `Log\YYYYMMDD_HHmmss_<name>.log` | Timestamped script log |
+
+Log entries follow the format:
+
+```text
+[yyyy-MM-dd HH:mm:ss] [LEVEL] Message
+```
+
+Levels: `INFO`, `WARN`, `ERROR`.
+
+---
+
+## Contributing
+
+1. Fork the repository and create a feature branch.
+2. Follow the script structure conventions in `.github/copilot-instructions.md`.
+3. Run `Invoke-ScriptAnalyzer` and resolve all warnings/errors before submitting.
+4. Keep the accompanying `.md` file and `README.md` version table in sync with any changes.
+5. Open a pull request with a clear description of what changed and why.
+
+---
+
+## License
+
+[MIT](https://github.com/mstam13/PublicScripts/blob/main/LICENSE)
