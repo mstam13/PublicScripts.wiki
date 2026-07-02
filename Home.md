@@ -247,10 +247,12 @@ used by Windows services and scheduled tasks. Built-in accounts (`LocalSystem`,
 `NT AUTHORITY\*`, `NT SERVICE\*`) are excluded automatically.
 
 Output per server:
+
 - `<ServerName>_Services.csv` — services with non-standard accounts
 - `<ServerName>_ScheduledTasks.csv` — scheduled tasks with non-standard accounts
 
 Combined output:
+
 - `<timestamp>_ServiceAccounts.xlsx` — two-sheet workbook (Services + ScheduledTasks)
 - `<timestamp>_FailedServers.txt` — offline/error servers for retry (if any)
 
