@@ -11,6 +11,7 @@ SQL Server, and infrastructure management.
 - [Scripts](#scripts)
   - [Add-Named-Instances](#add-named-instances)
   - [Cleanup-Policies](#cleanup-policies)
+  - [Compare-GPOsByOU](#compare-gposbyou)
   - [Generate-RDCManConfigs](#generate-rdcmanconfigs)
   - [Get-ServiceAccounts](#get-serviceaccounts)
   - [SQL-Create-ServiceNow-User](#sql-create-servicenow-user)
@@ -143,6 +144,60 @@ false positives on non-English systems.
 
 ---
 
+### Compare-GPOsByOU
+
+> **Version 1.0.0** | PowerShell | Domain read access
+
+Reports every GPO linked to each Organizational Unit and the domain root, including
+full WMI filter details, to enable side-by-side comparison of policies applied to the
+same container.
+
+Output is a two-worksheet Excel workbook (GPOsByOU detail + Summary) or two CSV files
+when ImportExcel is unavailable.
+
+#### What is included
+
+- **Link properties** — link order (precedence), link enabled state, link enforced (No Override) flag.
+- **GPO properties** — status (enabled/disabled per Computer/User half), creation and modification time, description.
+- **WMI filter** — display name, description, and full WQL query read directly from the
+  domain's `CN=SOM,CN=WMIPolicy,CN=System` container (`msWMI-Parm2` attribute).
+
+#### Requirements
+
+| Requirement | Detail |
+| --- | --- |
+| PowerShell | 5.1 or 7+ |
+| RSAT — Group Policy | `GroupPolicy` module — install via `Add-WindowsCapability -Online -Name 'Rsat.GroupPolicy.Management.Tools~~~~0.0.1.0'` |
+| RSAT — Active Directory | `ActiveDirectory` module — install via `Add-WindowsCapability -Online -Name 'Rsat.ActiveDirectory.DS-LDS.Tools~~~~0.0.1.0'` |
+| ImportExcel | Optional — [dfinke/ImportExcel](https://github.com/dfinke/ImportExcel); falls back to CSV |
+| Permissions | Domain read + Group Policy Read on all GPOs + Read on `CN=SOM,CN=WMIPolicy,CN=System,<DomainDN>` |
+
+#### Key parameters
+
+| Parameter | Default | Description |
+| --- | --- | --- |
+| `-Domain` | `$env:USERDNSDOMAIN` | FQDN of the AD domain to query |
+| `-OutputPath` | Script directory | Where the report is written |
+| `-IncludeAll` | — | Also include containers with no linked GPOs in the Summary sheet |
+
+#### Key report columns (GPOsByOU sheet)
+
+| Column | Description |
+| --- | --- |
+| `ContainerName` / `ContainerDN` | OU friendly name and full DN |
+| `LinkOrder` | GPO precedence (1 = highest) |
+| `LinkEnabled` / `LinkEnforced` | Link state flags |
+| `GPOName` / `GPOId` | Display name and GUID |
+| `GPOStatus` | AllSettingsEnabled / ComputerSettingsDisabled / UserSettingsDisabled / AllSettingsDisabled |
+| `WMIFilterName` | Attached WMI filter display name (blank = none) |
+| `WMIFilterQuery` | Full WQL query including namespace (`root\CIMv2;SELECT …`) |
+
+#### Full documentation
+
+[Compare-GPOsByOU.md](https://github.com/mstam13/PublicScripts/blob/main/Compare-GPOsByOU/Compare-GPOsByOU.md)
+
+---
+
 ### Generate-RDCManConfigs
 
 > **Version 2.0.0** | PowerShell | AD read access
@@ -192,12 +247,10 @@ used by Windows services and scheduled tasks. Built-in accounts (`LocalSystem`,
 `NT AUTHORITY\*`, `NT SERVICE\*`) are excluded automatically.
 
 Output per server:
-
 - `<ServerName>_Services.csv` — services with non-standard accounts
 - `<ServerName>_ScheduledTasks.csv` — scheduled tasks with non-standard accounts
 
 Combined output:
-
 - `<timestamp>_ServiceAccounts.xlsx` — two-sheet workbook (Services + ScheduledTasks)
 - `<timestamp>_FailedServers.txt` — offline/error servers for retry (if any)
 
