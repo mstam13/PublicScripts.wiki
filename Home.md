@@ -146,7 +146,7 @@ false positives on non-English systems.
 
 ### Compare-GPOsByOU
 
-> **Version 1.0.0** | PowerShell | Domain read access
+> **Version 1.4.0** | PowerShell | Domain read access
 
 Reports every GPO linked to each Organizational Unit and the domain root, including
 full WMI filter details, to enable side-by-side comparison of policies applied to the
