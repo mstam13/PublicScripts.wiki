@@ -14,6 +14,7 @@ SQL Server, and infrastructure management.
   - [Compare-GPOsByOU](#compare-gposbyou)
   - [Generate-RDCManConfigs](#generate-rdcmanconfigs)
   - [Get-ServiceAccounts](#get-serviceaccounts)
+  - [Shared (logging module)](#shared-logging-module)
   - [SQL-Create-ServiceNow-User](#sql-create-servicenow-user)
 - [Common Prerequisites](#common-prerequisites)
 - [Output Conventions](#output-conventions)
@@ -37,7 +38,7 @@ T-SQL scripts require **SQL Server 2016 or later**.
 
 ### Add-Named-Instances
 
-> **Version 1.9.0** | PowerShell | Requires local administrator | CIS hardening
+> **Version 2.0.0** | PowerShell | Requires local administrator | CIS hardening
 
 Assigns `NT Service\<ServiceName>` virtual accounts for SQL Server named instance
 services (engine, agent, SSIS) to the local security groups that correspond to the
@@ -86,7 +87,7 @@ Not `%SystemRoot%\SysWOW64\…` — the `LocalAccounts` module will fail silentl
 
 ### Cleanup-Policies
 
-> **Version 1.2.0** | PowerShell | Domain read access
+> **Version 1.3.0** | PowerShell | Domain read access
 
 Inventories Group Policy Objects in an Active Directory domain and reports two
 categories of potentially unused policies:
@@ -146,7 +147,7 @@ false positives on non-English systems.
 
 ### Compare-GPOsByOU
 
-> **Version 1.4.0** | PowerShell | Domain read access
+> **Version 1.5.0** | PowerShell | Domain read access
 
 Reports every GPO linked to each Organizational Unit and the domain root, including
 full WMI filter details, to enable side-by-side comparison of policies applied to the
@@ -200,7 +201,7 @@ when ImportExcel is unavailable.
 
 ### Generate-RDCManConfigs
 
-> **Version 2.0.0** | PowerShell | AD read access
+> **Version 2.1.0** | PowerShell | AD read access
 
 Generates Remote Desktop Connection Manager (`.rdg`) configuration files for one or
 more Active Directory domains. For each domain, all enabled Windows Server computer
@@ -240,7 +241,7 @@ structure.
 
 ### Get-ServiceAccounts
 
-> **Version 1.7** | PowerShell | AD read + remote WMI/WinRM access
+> **Version 1.8** | PowerShell | AD read + remote WMI/WinRM access
 
 Scans all enabled Windows Server objects in Active Directory for **non-standard accounts**
 used by Windows services and scheduled tasks. Built-in accounts (`LocalSystem`,
@@ -281,6 +282,31 @@ Combined output:
 #### Full documentation
 
 [Get-ServiceAccounts.md](https://github.com/mstam13/PublicScripts/blob/main/Get-ServiceAccounts/Get-ServiceAccounts.md)
+
+---
+
+### Shared (logging module)
+
+> **Version 1.0.0** | PowerShell module | No direct invocation
+
+`Shared/PublicScripts.psm1` is an internal module that provides the logging
+infrastructure shared by all PowerShell scripts in this repository. Scripts import it
+relative to their own location — there is no need to install or publish it separately.
+
+| Function | Purpose |
+| --- | --- |
+| `Initialize-ScriptLog` | Creates the log directory, builds the timestamped filename, returns the log path |
+| `Write-ScriptLog` | Appends a `[yyyy-MM-dd HH:mm:ss] [LEVEL] Message` entry (UTF-8 NoBOM) and routes to the matching PS stream |
+| `Remove-OldLog` | Deletes log files matching a wildcard filter that are older than a retention threshold |
+
+**Log filename format:** `yyyyMMdd_HHmmss[_Tag]_ScriptName.log`
+
+Scripts that tag logs with a domain name produce filenames such as
+`20260713_143022_contoso.com_Compare-GPOsByOU.log`.
+
+#### Full documentation
+
+[PublicScripts.md](https://github.com/mstam13/PublicScripts/blob/main/Shared/PublicScripts.md)
 
 ---
 
