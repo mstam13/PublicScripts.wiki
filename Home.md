@@ -13,6 +13,7 @@ SQL Server, and infrastructure management.
   - [Cleanup-Policies](#cleanup-policies)
   - [Compare-GPOsByOU](#compare-gposbyou)
   - [Generate-RDCManConfigs](#generate-rdcmanconfigs)
+  - [Get-AllGPOSettings](#get-allgposettings)
   - [Get-ServiceAccounts](#get-serviceaccounts)
   - [Shared (logging module)](#shared-logging-module)
   - [SQL-Create-ServiceNow-User](#sql-create-servicenow-user)
@@ -87,7 +88,7 @@ Not `%SystemRoot%\SysWOW64\…` — the `LocalAccounts` module will fail silentl
 
 ### Cleanup-Policies
 
-> **Version 1.3.0** | PowerShell | Domain read access
+> **Version 1.4.0** | PowerShell | Domain read access
 
 Inventories Group Policy Objects in an Active Directory domain and reports two
 categories of potentially unused policies:
@@ -147,7 +148,7 @@ false positives on non-English systems.
 
 ### Compare-GPOsByOU
 
-> **Version 1.5.0** | PowerShell | Domain read access
+> **Version 1.6.0** | PowerShell | Domain read access
 
 Reports every GPO linked to each Organizational Unit and the domain root, including
 full WMI filter details, to enable side-by-side comparison of policies applied to the
@@ -239,6 +240,53 @@ structure.
 
 ---
 
+### Get-AllGPOSettings
+
+> **Version 1.1.0** | PowerShell | Domain read access
+
+Reports every configured setting in every GPO in a domain, regardless of where — or
+whether — each GPO is linked. Unlike `Compare-GPOsByOU` (which reports settings per OU
+link), this script is scoped purely to GPOs: orphaned/unlinked GPOs are included, and
+each configured setting appears exactly once per GPO regardless of how many containers
+link it.
+
+Output is a single-worksheet Excel workbook (or one CSV file when ImportExcel is
+unavailable).
+
+#### Requirements
+
+| Requirement | Detail |
+| --- | --- |
+| PowerShell | 5.1 or 7+ |
+| RSAT — Group Policy | `GroupPolicy` module — install via `Add-WindowsCapability -Online -Name 'Rsat.GroupPolicy.Management.Tools~~~~0.0.1.0'` |
+| ImportExcel | Optional — [dfinke/ImportExcel](https://github.com/dfinke/ImportExcel); falls back to CSV |
+| Permissions | Group Policy Read on all GPOs |
+
+#### Key parameters
+
+| Parameter | Default | Description |
+| --- | --- | --- |
+| `-Domain` | `$env:USERDNSDOMAIN` | FQDN of the AD domain to query |
+| `-DomainController` | — (Windows selects) | Pins all GPO queries to a specific DC |
+| `-OutputPath` | Script directory | Where the report is written |
+| `-PassThru` | — | Also return the collected settings to the pipeline |
+
+#### Settings worksheet columns
+
+| Column | Description |
+| --- | --- |
+| `GPOName` / `GPOId` | Display name and GUID |
+| `GPOStatus` | AllSettingsEnabled / UserSettingsDisabled / ComputerSettingsDisabled / AllSettingsDisabled |
+| `WMIFilterName` | Attached WMI filter (blank = none) |
+| `ExtensionType` | Administrative Templates, Security Settings, Scripts, or Windows Firewall |
+| `SettingName` / `SettingState` / `SettingValue` | Configured setting and its value |
+
+#### Full documentation
+
+[Get-AllGPOSettings.md](https://github.com/mstam13/PublicScripts/blob/main/Get-AllGPOSettings/Get-AllGPOSettings.md)
+
+---
+
 ### Get-ServiceAccounts
 
 > **Version 1.8** | PowerShell | AD read + remote WMI/WinRM access
@@ -287,17 +335,21 @@ Combined output:
 
 ### Shared (logging module)
 
-> **Version 1.0.0** | PowerShell module | No direct invocation
+> **Version 1.1.0** | PowerShell module | No direct invocation
 
-`Shared/PublicScripts.psm1` is an internal module that provides the logging
-infrastructure shared by all PowerShell scripts in this repository. Scripts import it
-relative to their own location — there is no need to install or publish it separately.
+`Shared/PublicScripts.psm1` is an internal module that provides the logging,
+module-import, and GPO XML report parsing infrastructure shared by PowerShell scripts
+in this repository. Scripts import it relative to their own location — there is no
+need to install or publish it separately.
 
 | Function | Purpose |
 | --- | --- |
 | `Initialize-ScriptLog` | Creates the log directory, builds the timestamped filename, returns the log path |
 | `Write-ScriptLog` | Appends a `[yyyy-MM-dd HH:mm:ss] [LEVEL] Message` entry (UTF-8 NoBOM) and routes to the matching PS stream |
 | `Remove-OldLog` | Deletes log files matching a wildcard filter that are older than a retention threshold |
+| `Import-RequiredModule` | Imports one or more modules if not already loaded, logging each import via `Write-ScriptLog` |
+| `Get-XmlInnerText` | Returns the `InnerText` of a named child XML node, or `$null` when absent |
+| `Get-GpoSetting` | Parses a GPO XML report (`Get-GPOReport`) into a flat list of configured settings; safe to call from `ForEach-Object -Parallel` runspaces |
 
 **Log filename format:** `yyyyMMdd_HHmmss[_Tag]_ScriptName.log`
 
